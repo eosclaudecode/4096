@@ -1,0 +1,19 @@
+{
+  "name": "4096 — Clean 2048",
+  "short_name": "4096",
+  "description": "A clean, ad-free, visually polished 2048 puzzle game built for phone and desktop.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#f6f2eb",
+  "theme_color": "#f6f2eb",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

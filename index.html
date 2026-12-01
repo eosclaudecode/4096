@@ -1,0 +1,166 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="ceramic">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="description" content="A clean, ad-free, visually refined 2048 puzzle game for phone and desktop." />
+  <meta name="theme-color" content="#f6f2eb" id="meta-theme-color" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="4096" />
+  <title>2048 — Ad-Free Edition</title>
+  <link rel="icon" type="image/svg+xml" href="./icon.svg" />
+  <link rel="apple-touch-icon" href="./icon.svg" />
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <canvas id="confetti-canvas" aria-hidden="true"></canvas>
+
+  <main class="app" aria-label="2048 Puzzle Game">
+    <header class="header">
+      <div class="brand">
+        <h1 class="title">2048</h1>
+        <p class="subtitle">Merge tiles. Reach <strong>2048</strong> &amp; beyond.</p>
+      </div>
+
+      <div class="scores" aria-live="polite">
+        <div class="score-card" id="score-card">
+          <span class="score-label">Score</span>
+          <span class="score-value" id="score">0</span>
+          <div class="score-deltas" id="score-deltas" aria-hidden="true"></div>
+        </div>
+        <div class="score-card best-card">
+          <span class="score-label">Best</span>
+          <span class="score-value" id="best-score">0</span>
+        </div>
+      </div>
+    </header>
+
+    <section class="toolbar" aria-label="Game Controls">
+      <div class="theme-switcher" role="radiogroup" aria-label="Color theme">
+        <button
+          type="button"
+          class="theme-dot"
+          data-theme-choice="ceramic"
+          aria-label="Warm Ceramic theme"
+          aria-checked="true"
+          role="radio"
+          title="Warm Ceramic"
+        ></button>
+        <button
+          type="button"
+          class="theme-dot"
+          data-theme-choice="midnight"
+          aria-label="Midnight Slate theme"
+          aria-checked="false"
+          role="radio"
+          title="Midnight Slate"
+        ></button>
+        <button
+          type="button"
+          class="theme-dot"
+          data-theme-choice="botanical"
+          aria-label="Botanical Matcha theme"
+          aria-checked="false"
+          role="radio"
+          title="Botanical Matcha"
+        ></button>
+      </div>
+
+      <div class="action-buttons">
+        <button
+          type="button"
+          class="icon-btn"
+          id="sound-btn"
+          aria-label="Toggle sound effects"
+          aria-pressed="true"
+          title="Sound On"
+        >
+          <svg class="icon icon-sound-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+            <path d="M15.54 8.46a5 5 0 0 1 0 7.07"></path>
+            <path d="M19.07 4.93a10 10 0 0 1 0 14.14"></path>
+          </svg>
+          <svg class="icon icon-sound-off" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"></polygon>
+            <line x1="23" y1="9" x2="17" y2="15"></line>
+            <line x1="17" y1="9" x2="23" y2="15"></line>
+          </svg>
+        </button>
+
+        <button
+          type="button"
+          class="btn btn-secondary"
+          id="undo-btn"
+          disabled
+          title="Undo last move (Z)"
+        >
+          <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 7v6h6"></path>
+            <path d="M21 17a9 9 0 0 0-9-9 9 9 0 0 0-6 2.3L3 13"></path>
+          </svg>
+          <span>Undo</span>
+        </button>
+
+        <button
+          type="button"
+          class="btn btn-primary"
+          id="new-game-btn"
+          title="Start a new game"
+        >
+          New Game
+        </button>
+      </div>
+    </section>
+
+    <section class="board-shell" id="board-shell">
+      <div class="board" id="board" role="grid" aria-label="4 by 4 game board">
+        <div class="grid-bg" aria-hidden="true">
+          <div class="grid-cell"></div>
+          <div class="grid-cell"></div>
+          <div class="grid-cell"></div>
+          <div class="grid-cell"></div>
+          <div class="grid-cell"></div>
+          <div class="grid-cell"></div>
+          <div class="grid-cell"></div>
+          <div class="grid-cell"></div>
+          <div class="grid-cell"></div>
+          <div class="grid-cell"></div>
+          <div class="grid-cell"></div>
+          <div class="grid-cell"></div>
+          <div class="grid-cell"></div>
+          <div class="grid-cell"></div>
+          <div class="grid-cell"></div>
+          <div class="grid-cell"></div>
+        </div>
+
+        <div class="tile-layer" id="tile-layer" aria-live="polite"></div>
+
+        <!-- Win / Game Over / Confirm Overlay -->
+        <div class="overlay" id="overlay" hidden role="dialog" aria-modal="true" aria-labelledby="overlay-title">
+          <div class="overlay-card">
+            <span class="overlay-badge" id="overlay-badge">Milestone</span>
+            <h2 class="overlay-title" id="overlay-title">You reached 2048!</h2>
+            <p class="overlay-message" id="overlay-message">Keep going to chase 4096 and set a new high score.</p>
+            <div class="overlay-actions" id="overlay-actions"></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Subtle milestone toast -->
+      <div class="toast" id="toast" role="status" aria-live="polite" hidden></div>
+    </section>
+
+    <footer class="footer">
+      <p class="hint">
+        <span class="hint-touch">Swipe anywhere on the board to slide tiles.</span>
+        <span class="hint-keys">Use <kbd>↑</kbd><kbd>↓</kbd><kbd>←</kbd><kbd>→</kbd> or <kbd>WASD</kbd> to move &middot; <kbd>Z</kbd> to undo.</span>
+      </p>
+      <p class="privacy-note">100% ad-free &middot; Saves automatically on your device</p>
+    </footer>
+  </main>
+
+  <script src="./game.js"></script>
+</body>
+</html>
