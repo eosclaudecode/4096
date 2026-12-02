@@ -17,6 +17,7 @@
      ------------------------------------------------------------------------ */
   const boardEl = document.getElementById('board');
   const gridBgEl = boardEl.querySelector('.grid-bg');
+  const gridCells = Array.from(gridBgEl.children);
   const tileLayerEl = document.getElementById('tile-layer');
   const scoreEl = document.getElementById('score');
   const bestScoreEl = document.getElementById('best-score');
@@ -57,7 +58,8 @@
 
   const tileElements = new Map(); // tile.id -> HTMLElement
   let ghostElements = [];
-  const boardMetrics = { cellSize: 0, step: 0 };
+  const cellCoords = Array.from({ length: GRID_SIZE }, () => Array(GRID_SIZE).fill(null));
+  let boardMeasured = false;
 
   /* ------------------------------------------------------------------------
      Subtle Web Audio Synthesizer (zero external assets)
@@ -480,17 +482,34 @@
   }
 
   /* ------------------------------------------------------------------------
-     DOM Tile Rendering (GPU-composited pixel transforms & zero DOM queries)
+     DOM Tile Rendering (GPU-composited pixel transforms & exact slot alignment)
      ------------------------------------------------------------------------ */
   function measureBoard(reposition = false) {
-    const layerWidth = tileLayerEl.clientWidth;
-    if (!layerWidth) return;
+    const layerRect = tileLayerEl.getBoundingClientRect();
+    if (!layerRect.width || !layerRect.height || gridCells.length < GRID_SIZE * GRID_SIZE) {
+      return;
+    }
 
-    const gap = parseFloat(getComputedStyle(gridBgEl).columnGap) || 10;
-    const cellSize = (layerWidth - gap * (GRID_SIZE - 1)) / GRID_SIZE;
-    boardMetrics.cellSize = cellSize;
-    boardMetrics.step = cellSize + gap;
-    tileLayerEl.style.setProperty('--tile-size', `${cellSize.toFixed(2)}px`);
+    let cellW = 0;
+    let cellH = 0;
+
+    for (let r = 0; r < GRID_SIZE; r++) {
+      for (let c = 0; c < GRID_SIZE; c++) {
+        const rect = gridCells[r * GRID_SIZE + c].getBoundingClientRect();
+        cellCoords[r][c] = {
+          x: rect.left - layerRect.left,
+          y: rect.top - layerRect.top,
+        };
+        if (r === 0 && c === 0) {
+          cellW = rect.width;
+          cellH = rect.height;
+        }
+      }
+    }
+
+    boardMeasured = true;
+    tileLayerEl.style.setProperty('--tile-w', `${cellW.toFixed(2)}px`);
+    tileLayerEl.style.setProperty('--tile-h', `${cellH.toFixed(2)}px`);
 
     if (reposition) {
       tileLayerEl.classList.add('resizing');
@@ -505,10 +524,10 @@
   }
 
   function setTilePosition(el, row, col) {
-    if (!boardMetrics.step) measureBoard(false);
-    const x = (col * boardMetrics.step).toFixed(2);
-    const y = (row * boardMetrics.step).toFixed(2);
-    el.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+    if (!boardMeasured) measureBoard(false);
+    const pos = cellCoords[row] && cellCoords[row][col];
+    if (!pos) return;
+    el.style.transform = `translate3d(${pos.x.toFixed(2)}px, ${pos.y.toFixed(2)}px, 0)`;
   }
 
   function tileClassForValue(value) {
@@ -1017,10 +1036,12 @@
 
   if (typeof ResizeObserver !== 'undefined') {
     const ro = new ResizeObserver(() => measureBoard(true));
-    ro.observe(tileLayerEl);
-  } else {
-    window.addEventListener('resize', () => measureBoard(true), { passive: true });
+    ro.observe(boardEl);
   }
+  window.addEventListener('resize', () => measureBoard(true), { passive: true });
+  window.addEventListener('orientationchange', () => {
+    setTimeout(() => measureBoard(true), 120);
+  });
 
   /* ------------------------------------------------------------------------
      Bootstrap
@@ -1042,4 +1063,7 @@
   } else {
     startNewGame();
   }
+
+  // Re-sync tile positions after initial paint/viewport settle (especially on iOS Safari)
+  requestAnimationFrame(() => measureBoard(true));
 })();
