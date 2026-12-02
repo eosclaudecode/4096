@@ -16,6 +16,7 @@
      DOM References
      ------------------------------------------------------------------------ */
   const boardEl = document.getElementById('board');
+  const gridBgEl = boardEl.querySelector('.grid-bg');
   const tileLayerEl = document.getElementById('tile-layer');
   const scoreEl = document.getElementById('score');
   const bestScoreEl = document.getElementById('best-score');
@@ -49,21 +50,37 @@
 
   let ghostCleanupTimer = null;
   let toastTimer = null;
+  let nudgeTimer = null;
+  let saveTimer = null;
+  let stateDirty = false;
   let activeOverlayMode = null; // 'win' | 'gameover' | 'confirm-reset' | null
+
+  const tileElements = new Map(); // tile.id -> HTMLElement
+  let ghostElements = [];
+  const boardMetrics = { cellSize: 0, step: 0 };
 
   /* ------------------------------------------------------------------------
      Subtle Web Audio Synthesizer (zero external assets)
      ------------------------------------------------------------------------ */
   let audioCtx = null;
 
-  function getAudioContext() {
-    if (!prefs.sound) return null;
+  function warmUpAudio() {
+    if (!prefs.sound) return;
     if (!audioCtx) {
       const Ctx = window.AudioContext || window.webkitAudioContext;
-      if (!Ctx) return null;
+      if (!Ctx) return;
       audioCtx = new Ctx();
     }
     if (audioCtx.state === 'suspended') {
+      audioCtx.resume().catch(() => {});
+    }
+  }
+
+  function getAudioContext() {
+    if (!prefs.sound) return null;
+    if (!audioCtx) {
+      warmUpAudio();
+    } else if (audioCtx.state === 'suspended') {
       audioCtx.resume().catch(() => {});
     }
     return audioCtx;
@@ -211,7 +228,12 @@
     }
   }
 
-  function saveState() {
+  function saveStateNow() {
+    stateDirty = false;
+    if (saveTimer) {
+      clearTimeout(saveTimer);
+      saveTimer = null;
+    }
     try {
       const payload = {
         tiles,
@@ -227,6 +249,18 @@
       localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
     } catch {
       // Ignore storage errors
+    }
+  }
+
+  function scheduleSaveState() {
+    stateDirty = true;
+    if (saveTimer) clearTimeout(saveTimer);
+    saveTimer = setTimeout(saveStateNow, 180);
+  }
+
+  function flushSaveState() {
+    if (stateDirty) {
+      saveStateNow();
     }
   }
 
@@ -323,9 +357,18 @@
 
   function nudgeBoard(direction) {
     const cls = `nudge-${direction}`;
+    if (nudgeTimer) {
+      clearTimeout(nudgeTimer);
+      nudgeTimer = null;
+    }
     boardEl.classList.remove('nudge-left', 'nudge-right', 'nudge-up', 'nudge-down');
-    void boardEl.offsetWidth;
-    boardEl.classList.add(cls);
+    requestAnimationFrame(() => {
+      boardEl.classList.add(cls);
+      nudgeTimer = setTimeout(() => {
+        boardEl.classList.remove(cls);
+        nudgeTimer = null;
+      }, 130);
+    });
   }
 
   /* ------------------------------------------------------------------------
@@ -369,7 +412,7 @@
           onClick: () => {
             keepPlaying = true;
             hideOverlay();
-            saveState();
+            saveStateNow();
             if (gameOver) {
               showGameOverOverlay();
             }
@@ -437,8 +480,37 @@
   }
 
   /* ------------------------------------------------------------------------
-     DOM Tile Rendering (ID-tracked smooth sliding & merge animations)
+     DOM Tile Rendering (GPU-composited pixel transforms & zero DOM queries)
      ------------------------------------------------------------------------ */
+  function measureBoard(reposition = false) {
+    const layerWidth = tileLayerEl.clientWidth;
+    if (!layerWidth) return;
+
+    const gap = parseFloat(getComputedStyle(gridBgEl).columnGap) || 10;
+    const cellSize = (layerWidth - gap * (GRID_SIZE - 1)) / GRID_SIZE;
+    boardMetrics.cellSize = cellSize;
+    boardMetrics.step = cellSize + gap;
+    tileLayerEl.style.setProperty('--tile-size', `${cellSize.toFixed(2)}px`);
+
+    if (reposition) {
+      tileLayerEl.classList.add('resizing');
+      for (const tile of tiles) {
+        const el = tileElements.get(tile.id);
+        if (el) setTilePosition(el, tile.row, tile.col);
+      }
+      requestAnimationFrame(() => {
+        tileLayerEl.classList.remove('resizing');
+      });
+    }
+  }
+
+  function setTilePosition(el, row, col) {
+    if (!boardMetrics.step) measureBoard(false);
+    const x = (col * boardMetrics.step).toFixed(2);
+    const y = (row * boardMetrics.step).toFixed(2);
+    el.style.transform = `translate3d(${x}px, ${y}px, 0)`;
+  }
+
   function tileClassForValue(value) {
     return value <= 4096 ? `tile-${value}` : 'tile-super';
   }
@@ -446,9 +518,7 @@
   function createTileElement(tile, extraClass = '') {
     const el = document.createElement('div');
     el.className = `tile ${tileClassForValue(tile.value)} ${extraClass}`.trim();
-    el.dataset.id = String(tile.id);
-    el.style.setProperty('--row', String(tile.row));
-    el.style.setProperty('--col', String(tile.col));
+    setTilePosition(el, tile.row, tile.col);
 
     const inner = document.createElement('div');
     inner.className = 'tile-inner';
@@ -462,66 +532,83 @@
       clearTimeout(ghostCleanupTimer);
       ghostCleanupTimer = null;
     }
-    tileLayerEl.querySelectorAll('.tile-ghost').forEach((el) => el.remove());
+    if (ghostElements.length > 0) {
+      for (let i = 0; i < ghostElements.length; i++) {
+        ghostElements[i].remove();
+      }
+      ghostElements = [];
+    }
   }
 
   function renderFullBoard({ animateSpawn = false } = {}) {
     clearGhosts();
-    tileLayerEl.innerHTML = '';
+    tileElements.clear();
+    tileLayerEl.textContent = '';
+
+    const frag = document.createDocumentFragment();
     for (const tile of tiles) {
-      tileLayerEl.appendChild(createTileElement(tile, animateSpawn ? 'tile-new' : ''));
+      const el = createTileElement(tile, animateSpawn ? 'tile-new' : '');
+      tileElements.set(tile.id, el);
+      frag.appendChild(el);
     }
+    tileLayerEl.appendChild(frag);
   }
 
   function renderMoveTransition(ghosts, mergedIds, spawnedTile) {
     clearGhosts();
 
-    const existingMap = new Map();
-    tileLayerEl.querySelectorAll('.tile').forEach((el) => {
-      existingMap.set(Number(el.dataset.id), el);
-    });
-
     const keepIds = new Set();
+    const frag = document.createDocumentFragment();
 
     // 1. Slide ghost source tiles into their merge destination
-    for (const g of ghosts) {
-      const el = existingMap.get(g.id);
+    for (let i = 0; i < ghosts.length; i++) {
+      const g = ghosts[i];
+      const el = tileElements.get(g.id);
       if (el) {
+        tileElements.delete(g.id);
         el.classList.remove('tile-new', 'tile-merged', 'tile-merged-wrap');
         el.classList.add('tile-ghost');
-        el.style.setProperty('--row', String(g.row));
-        el.style.setProperty('--col', String(g.col));
-        keepIds.add(g.id);
+        setTilePosition(el, g.row, g.col);
+        ghostElements.push(el);
       }
     }
 
     // 2. Slide surviving tiles & create merged / newly spawned tiles
-    for (const tile of tiles) {
+    for (let i = 0; i < tiles.length; i++) {
+      const tile = tiles[i];
       keepIds.add(tile.id);
-      const existing = existingMap.get(tile.id);
+      const existing = tileElements.get(tile.id);
 
       if (existing) {
         existing.classList.remove('tile-new', 'tile-merged', 'tile-merged-wrap', 'tile-ghost');
-        existing.style.setProperty('--row', String(tile.row));
-        existing.style.setProperty('--col', String(tile.col));
-      } else if (mergedIds.has(tile.id)) {
-        tileLayerEl.appendChild(createTileElement(tile, 'tile-merged tile-merged-wrap'));
-      } else if (spawnedTile && tile.id === spawnedTile.id) {
-        tileLayerEl.appendChild(createTileElement(tile, 'tile-new'));
+        setTilePosition(existing, tile.row, tile.col);
       } else {
-        tileLayerEl.appendChild(createTileElement(tile));
+        let extra = '';
+        if (mergedIds.has(tile.id)) {
+          extra = 'tile-merged tile-merged-wrap';
+        } else if (spawnedTile && tile.id === spawnedTile.id) {
+          extra = 'tile-new';
+        }
+        const el = createTileElement(tile, extra);
+        tileElements.set(tile.id, el);
+        frag.appendChild(el);
       }
     }
 
+    if (frag.childNodes.length > 0) {
+      tileLayerEl.appendChild(frag);
+    }
+
     // 3. Remove any stale DOM tiles
-    existingMap.forEach((el, id) => {
+    tileElements.forEach((el, id) => {
       if (!keepIds.has(id)) {
         el.remove();
+        tileElements.delete(id);
       }
     });
 
-    if (ghosts.length > 0) {
-      ghostCleanupTimer = setTimeout(clearGhosts, 155);
+    if (ghostElements.length > 0) {
+      ghostCleanupTimer = setTimeout(clearGhosts, 120);
     }
   }
 
@@ -602,7 +689,7 @@
 
     renderFullBoard({ animateSpawn: true });
     updateHUD();
-    saveState();
+    saveStateNow();
   }
 
   function undo() {
@@ -619,7 +706,7 @@
 
     renderFullBoard({ animateSpawn: false });
     updateHUD();
-    saveState();
+    saveStateNow();
   }
 
   function move(direction) {
@@ -745,10 +832,10 @@
         if (gameOver && activeOverlayMode !== 'win') {
           showGameOverOverlay();
         }
-      }, 280);
+      }, 220);
     }
 
-    saveState();
+    scheduleSaveState();
   }
 
   /* ------------------------------------------------------------------------
@@ -802,19 +889,22 @@
     }
   });
 
-  // Touch Swipes on the Board (prevents mobile scroll & pull-to-refresh)
+  // Touch Swipes on the Board (instant trigger during touchmove + scroll lock)
   let touchStartX = 0;
   let touchStartY = 0;
   let touchTracking = false;
+  let touchFired = false;
 
   boardEl.addEventListener(
     'touchstart',
     (e) => {
       if (activeOverlayMode || e.touches.length !== 1) return;
+      warmUpAudio();
       const touch = e.touches[0];
       touchStartX = touch.clientX;
       touchStartY = touch.clientY;
       touchTracking = true;
+      touchFired = false;
     },
     { passive: true }
   );
@@ -822,8 +912,19 @@
   boardEl.addEventListener(
     'touchmove',
     (e) => {
-      if (touchTracking) {
-        e.preventDefault();
+      if (!touchTracking) return;
+      e.preventDefault();
+      if (touchFired || e.touches.length !== 1) return;
+
+      const touch = e.touches[0];
+      const dx = touch.clientX - touchStartX;
+      const dy = touch.clientY - touchStartY;
+      const absX = Math.abs(dx);
+      const absY = Math.abs(dy);
+
+      if (Math.max(absX, absY) >= 22) {
+        touchFired = true;
+        move(absX > absY ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up'));
       }
     },
     { passive: false }
@@ -833,8 +934,12 @@
     'touchend',
     (e) => {
       if (!touchTracking) return;
+      const alreadyFired = touchFired;
       touchTracking = false;
-      if (e.changedTouches.length === 0) return;
+      touchFired = false;
+
+      // Fallback for ultra-fast flicks that end before a touchmove event fires
+      if (alreadyFired || e.changedTouches.length === 0) return;
 
       const touch = e.changedTouches[0];
       const dx = touch.clientX - touchStartX;
@@ -842,19 +947,16 @@
       const absX = Math.abs(dx);
       const absY = Math.abs(dy);
 
-      if (Math.max(absX, absY) < 24) return;
+      if (Math.max(absX, absY) < 22) return;
 
-      if (absX > absY) {
-        move(dx > 0 ? 'right' : 'left');
-      } else {
-        move(dy > 0 ? 'down' : 'up');
-      }
+      move(absX > absY ? (dx > 0 ? 'right' : 'left') : (dy > 0 ? 'down' : 'up'));
     },
     { passive: true }
   );
 
   boardEl.addEventListener('touchcancel', () => {
     touchTracking = false;
+    touchFired = false;
   });
 
   // Mouse Drag Support on Desktop
@@ -908,12 +1010,25 @@
   undoBtn.addEventListener('click', () => undo());
   newGameBtn.addEventListener('click', () => requestNewGame());
 
+  window.addEventListener('pagehide', flushSaveState);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') flushSaveState();
+  });
+
+  if (typeof ResizeObserver !== 'undefined') {
+    const ro = new ResizeObserver(() => measureBoard(true));
+    ro.observe(tileLayerEl);
+  } else {
+    window.addEventListener('resize', () => measureBoard(true), { passive: true });
+  }
+
   /* ------------------------------------------------------------------------
      Bootstrap
      ------------------------------------------------------------------------ */
   loadPrefs();
   applyTheme(prefs.theme);
   applySoundUI();
+  measureBoard(false);
 
   const restored = loadState();
   if (restored) {

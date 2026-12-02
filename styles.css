@@ -156,16 +156,17 @@ body {
                "Inter", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
   background-color: var(--bg);
   background-image: var(--bg-accent);
-  background-attachment: fixed;
+  background-repeat: no-repeat;
   color: var(--text-primary);
   display: flex;
   align-items: center;
   justify-content: center;
   padding: max(16px, env(safe-area-inset-top)) 16px max(18px, env(safe-area-inset-bottom));
-  transition: background-color 260ms ease, color 260ms ease;
+  transition: background-color 220ms ease, color 220ms ease;
   -webkit-font-smoothing: antialiased;
   -webkit-tap-highlight-color: transparent;
   user-select: none;
+  -webkit-user-select: none;
 }
 
 #confetti-canvas {
@@ -315,7 +316,8 @@ body {
   border: 2px solid transparent;
   cursor: pointer;
   position: relative;
-  transition: transform 160ms ease, box-shadow 160ms ease;
+  touch-action: manipulation;
+  transition: transform 140ms ease, box-shadow 140ms ease;
 }
 
 .theme-dot[data-theme-choice="ceramic"] {
@@ -357,7 +359,8 @@ body {
   font-size: 0.875rem;
   font-weight: 700;
   cursor: pointer;
-  transition: transform 120ms ease, background-color 160ms ease, opacity 160ms ease, box-shadow 160ms ease;
+  touch-action: manipulation;
+  transition: transform 100ms ease, background-color 140ms ease, opacity 140ms ease;
 }
 
 .btn:active:not(:disabled),
@@ -435,18 +438,19 @@ body {
   box-shadow: var(--board-shadow);
   touch-action: none;
   overscroll-behavior: contain;
-  transition: background-color 260ms ease, box-shadow 260ms ease;
+  contain: layout style;
+  transition: background-color 220ms ease;
 }
 
-.board.nudge-left  { animation: nudge-left 140ms ease; }
-.board.nudge-right { animation: nudge-right 140ms ease; }
-.board.nudge-up    { animation: nudge-up 140ms ease; }
-.board.nudge-down  { animation: nudge-down 140ms ease; }
+.board.nudge-left  { animation: nudge-left 120ms ease; }
+.board.nudge-right { animation: nudge-right 120ms ease; }
+.board.nudge-up    { animation: nudge-up 120ms ease; }
+.board.nudge-down  { animation: nudge-down 120ms ease; }
 
-@keyframes nudge-left  { 50% { transform: translateX(-4px); } }
-@keyframes nudge-right { 50% { transform: translateX(4px); } }
-@keyframes nudge-up    { 50% { transform: translateY(-4px); } }
-@keyframes nudge-down  { 50% { transform: translateY(4px); } }
+@keyframes nudge-left  { 50% { transform: translate3d(-4px, 0, 0); } }
+@keyframes nudge-right { 50% { transform: translate3d(4px, 0, 0); } }
+@keyframes nudge-up    { 50% { transform: translate3d(0, -4px, 0); } }
+@keyframes nudge-down  { 50% { transform: translate3d(0, 4px, 0); } }
 
 .grid-bg {
   width: 100%;
@@ -460,7 +464,6 @@ body {
 .grid-cell {
   border-radius: 13px;
   background: var(--cell-bg);
-  transition: background-color 260ms ease;
 }
 
 /* Tile Layer */
@@ -468,25 +471,25 @@ body {
   position: absolute;
   inset: var(--pad);
   pointer-events: none;
+  contain: layout style;
+}
+
+.tile-layer.resizing .tile {
+  transition: none !important;
 }
 
 .tile {
-  --row: 0;
-  --col: 0;
-  --cell: calc((100% - 3 * var(--gap)) / 4);
   position: absolute;
   top: 0;
   left: 0;
-  width: var(--cell);
-  height: var(--cell);
+  width: var(--tile-size, calc((100% - 3 * var(--gap)) / 4));
+  height: var(--tile-size, calc((100% - 3 * var(--gap)) / 4));
   z-index: 2;
-  transform: translate3d(
-    calc(var(--col) * 100% + var(--col) * var(--gap)),
-    calc(var(--row) * 100% + var(--row) * var(--gap)),
-    0
-  );
-  transition: transform 130ms cubic-bezier(0.22, 1, 0.36, 1);
+  transition: transform 100ms cubic-bezier(0.2, 0.9, 0.3, 1);
   will-change: transform;
+  backface-visibility: hidden;
+  -webkit-backface-visibility: hidden;
+  contain: layout style;
 }
 
 .tile.tile-ghost {
@@ -509,19 +512,19 @@ body {
   letter-spacing: -0.03em;
   background: var(--t2-bg);
   color: var(--t2-fg);
-  box-shadow: 0 4px 10px -4px rgba(0, 0, 0, 0.16),
-              inset 0 1px 0 rgba(255, 255, 255, 0.25);
-  transition: background-color 180ms ease, color 180ms ease;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.12),
+              inset 0 1px 0 rgba(255, 255, 255, 0.22);
   font-size: clamp(1.45rem, 7.6vw, 2.45rem);
+  contain: layout style paint;
 }
 
 /* Tile Animations */
 .tile-new .tile-inner {
-  animation: tile-spawn 180ms 75ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation: tile-spawn 145ms 45ms cubic-bezier(0.2, 0.9, 0.3, 1) backwards;
 }
 
 .tile-merged .tile-inner {
-  animation: tile-pop 190ms 85ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
+  animation: tile-pop 160ms 55ms cubic-bezier(0.2, 0.9, 0.3, 1) backwards;
 }
 
 @keyframes tile-spawn {
